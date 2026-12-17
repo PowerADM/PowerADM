@@ -17,6 +17,7 @@ use EasyCorp\Bundle\EasyAdminBundle\Field\IdField;
 use EasyCorp\Bundle\EasyAdminBundle\Field\TextField;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\Form\FormEvents;
+use Symfony\Component\Form\Extension\Core\Type\PasswordType;
 use Symfony\Component\PasswordHasher\Hasher\PasswordHasherFactoryInterface;
 
 class UserCrudController extends AbstractCrudController {
@@ -79,8 +80,13 @@ class UserCrudController extends AbstractCrudController {
 				->setFormTypeOption('choice_label', 'name')
 		;
 
+		if ($pageName === Crud::PAGE_EDIT && $this->getContext()?->getEntity()->getInstance()?->getOidcIdentity() !== null) {
+			return;
+		}
+
 		yield FormField::addRow();
 		yield TextField::new('password')
+						->setFormType(PasswordType::class)
 						->setColumns('col-8 col-xl-6 col-xxl-4')
 						->setHelp(match ($pageName) {
 							Crud::PAGE_EDIT => 'Leave empty if you don\'t want to change the password.',
@@ -113,7 +119,7 @@ class UserCrudController extends AbstractCrudController {
 	private function hashPassword() {
 		return function ($event): void {
 			$form = $event->getForm();
-			if (!$form->isValid()) {
+			if (!$form->has('password') || !$form->isValid()) {
 				return;
 			}
 			$password = $form->get('password')->getData();

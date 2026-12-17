@@ -2,7 +2,7 @@
 
 {% block main %}
     {{ parent() }}
-	<div class="zone-editor" data-controller="zone-editor" id="records" data-zone="{{ zone }}" data-zone-type="{{ zoneType }}">
+	<div class="zone-editor" data-controller="zone-editor" id="records" data-zone="{{ zone }}" data-zone-type="{{ zoneType }}" data-record-url="{{ path('modify_record') }}" data-csrf-token="{{ csrf_token('modify_record') }}">
 
 		<div class="content-header-title">
 			<h2 class="title" style="float: left;">

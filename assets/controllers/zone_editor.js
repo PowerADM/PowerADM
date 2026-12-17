@@ -2,6 +2,12 @@ import { Controller } from '@hotwired/stimulus';
 
 export default class extends Controller {
 
+	connect() {
+		this.element.querySelectorAll('select[name="type"]').forEach(select =>
+			select.dispatchEvent(new Event('change'))
+		);
+	}
+
 	getZone() {
 		return this.element.dataset.zone;
 	}
@@ -20,12 +26,12 @@ export default class extends Controller {
 			record: this.prepareRecord(data)
 		}
 
-		this.sendRequest('/api/modify-record', 'POST', body);
+		this.sendRequest('POST', body);
 	}
 
 	deleteRecord(event) {
 		event.preventDefault();
-		let record = event.target.dataset.record;
+		let record = event.currentTarget.dataset.record;
 
 		let body = {
 			zone: this.getZone(),
@@ -33,7 +39,7 @@ export default class extends Controller {
 			record: JSON.parse(record)
 		}
 
-		this.sendRequest('/api/modify-record', 'DELETE', body);
+		this.sendRequest('DELETE', body);
 	}
 
 	updateRecord(event) {
@@ -49,25 +55,40 @@ export default class extends Controller {
 			old_record: record
 		}
 
-		this.sendRequest('/api/modify-record', 'PUT', body);
+		this.sendRequest('PUT', body);
 	}
 
-	sendRequest(url, method, body) {
-		fetch(url, {
-			method: method,
-			body: JSON.stringify(body),
-		}).then(async response => {
-			if (response.ok) {
+	async sendRequest(method, body) {
+		try {
+			const response = await fetch(this.element.dataset.recordUrl, {
+				method,
+				redirect: 'error',
+				headers: {
+					'Content-Type': 'application/json',
+					'X-CSRF-Token': this.element.dataset.csrfToken,
+				},
+				body: JSON.stringify(body),
+			});
+			if (response.status === 204) {
 				window.location.reload();
-			} else {
-				alert(await response.text());
+				return;
 			}
-		});
+			if (response.headers.get('Content-Type')?.includes('application/json')) {
+				const { error } = await response.json();
+				if (error) {
+					alert(error);
+					return;
+				}
+			}
+		} catch {
+			// A connection failure can leave the outcome unknown.
+		}
+		alert('Could not confirm the record change. Reload the page before retrying.');
 	}
 
 	editRecord(event) {
 		event.preventDefault();
-		let target = event.target;
+		let target = event.currentTarget;
 		let record = JSON.parse(target.dataset.record);
 		let modal = target.dataset.bsTarget;
 		let form = document.querySelector(modal).querySelector('form');
@@ -76,7 +97,7 @@ export default class extends Controller {
 		form.querySelector('select[name="type"]').dispatchEvent(new Event('change'));
 		form.querySelector('input[name="name"]').value = record.displayName || record.name;
 		form.querySelector('input[name="ttl"]').value = record.ttl;
-		form.querySelector('input[name="comment"]').value = record.comment;
+		form.querySelector('textarea[name="comment"]').value = record.comment ?? '';
 		switch (record.type) {
 			case 'A':
 			case 'AAAA':
@@ -127,7 +148,7 @@ export default class extends Controller {
 	}
 
 	prepareRecord(data) {
-		let { type, name, ttl, target, flag, tag, priority, weight, port, content, algo, class: klass, comment } = Object.fromEntries(data.entries());
+		let { type, name, ttl, target, flag, tag, priority, weight, port, content, algo, class: klass, usage, selector, 'matching-type': matchingType, comment } = Object.fromEntries(data.entries());
 
 		let recordContent = "";
 		switch (type) {
@@ -150,6 +171,9 @@ export default class extends Controller {
 				break;
 			case 'SSHFP':
 				recordContent = `${klass} ${algo} ${content}`;
+				break;
+			case 'TLSA':
+				recordContent = `${usage} ${selector} ${matchingType} ${content}`;
 				break;
 			case 'OPENPGPKEY':
 			case 'TXT':
@@ -175,9 +199,6 @@ export default class extends Controller {
 		let form = target.closest('form');
 		let fields = ['flag', 'tag', 'class', 'algo', 'usage', 'selector', 'matching-type', 'priority', 'weight', 'port', 'content', 'target'];
 
-		fields.forEach(field => form.querySelector(`#fg-${field}`).classList.add('d-none'));
-		fields.forEach(field => form.querySelector(`#fg-${field} input`).value = '');
-
 		let showFields = {
 			A: ['target'],
 			AAAA: ['target'],
@@ -186,6 +207,7 @@ export default class extends Controller {
 			CNAME: ['target'],
 			MX: ['priority', 'target'],
 			NS: ['target'],
+			PTR: ['target'],
 			SRV: ['priority', 'weight', 'port', 'target'],
 			SSHFP: ['class', 'algo', 'content'],
 			OPENPGPKEY: ['content'],
@@ -193,6 +215,14 @@ export default class extends Controller {
 			TXT: ['content']
 		}[type] || ['content'];
 
-		showFields.forEach(field => form.querySelector(`#fg-${field}`).classList.remove('d-none'));
+		fields.forEach(field => {
+			const group = form.querySelector(`#fg-${field}`);
+			const input = group.querySelector('input');
+			const visible = showFields.includes(field);
+			group.classList.toggle('d-none', !visible);
+			input.value = '';
+			input.disabled = !visible;
+			input.required = visible && !(field === 'content' && type === 'TXT');
+		});
 	}
 }

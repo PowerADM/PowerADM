@@ -35,6 +35,9 @@ class ReverseZoneCrudController extends AbstractZoneCrudController {
 
 	public function detail(AdminContext $context) {
 		$responseParameters = parent::detail($context);
+		if ($responseParameters instanceof \Symfony\Component\HttpFoundation\Response) {
+			return $responseParameters;
+		}
 		$responseParameters->set('zoneType', 'reverse');
 		$responseParameters->set('zoneTypes', explode(',', $this->getParameter('reverse_record_types')));
 

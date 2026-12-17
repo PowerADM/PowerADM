@@ -11,7 +11,10 @@ use Symfony\Component\Security\Core\User\UserInterface;
 
 #[ORM\Entity(repositoryClass: UserRepository::class)]
 #[ORM\UniqueConstraint(name: 'UNIQ_IDENTIFIER_USERNAME', fields: ['username'])]
+#[ORM\UniqueConstraint(name: 'UNIQ_USER_OIDC_IDENTITY', fields: ['oidcIdentity'])]
 class User implements UserInterface, PasswordAuthenticatedUserInterface, ArrayExpressible {
+	public const ROLES = ['ROLE_USER', 'ROLE_EDITOR', 'ROLE_ADMIN'];
+
 	#[ORM\Id]
 	#[ORM\GeneratedValue]
 	#[ORM\Column]
@@ -25,6 +28,9 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface, ArrayEx
 
 	#[ORM\Column(nullable: true)]
 	private ?string $password = null;
+
+	#[ORM\Column(length: 64, nullable: true)]
+	private ?string $oidcIdentity = null;
 
 	#[ORM\Column(length: 255, nullable: true)]
 	private ?string $fullname = null;
@@ -67,7 +73,7 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface, ArrayEx
 	}
 
 	public function setRole(string $role): static {
-		if (\in_array($role, ['ROLE_ADMIN', 'ROLE_EDITOR', 'ROLE_USER'])) {
+		if (\in_array($role, self::ROLES, true)) {
 			$this->role = $role;
 		}
 
@@ -82,6 +88,14 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface, ArrayEx
 		$this->password = $password;
 
 		return $this;
+	}
+
+	public function getOidcIdentity(): ?string {
+		return $this->oidcIdentity;
+	}
+
+	public function setOidcIdentity(string $identity): void {
+		$this->oidcIdentity = $identity;
 	}
 
 	public function eraseCredentials(): void {
@@ -100,7 +114,7 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface, ArrayEx
 	public function toArray() {
 		$array = get_object_vars($this);
 		$array['entityType'] = 'user';
-		unset($array['password']);
+		unset($array['password'], $array['oidcIdentity']);
 		$array['allowed_forward_zones'] = $this->allowed_forward_zones->map(fn ($zone) => $zone->getId())->toArray();
 		$array['allowed_reverse_zones'] = $this->allowed_reverse_zones->map(fn ($zone) => $zone->getId())->toArray();
 

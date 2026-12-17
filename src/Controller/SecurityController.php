@@ -14,7 +14,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 
 class SecurityController extends AbstractController {
 	public function __construct(
-		#[Autowire('%env(OIDC_ENABLED)%')]
+		#[Autowire('%env(bool:OIDC_ENABLED)%')]
 		private readonly bool $oidcEnabled
 	) {
 	}
@@ -34,6 +34,7 @@ class SecurityController extends AbstractController {
 			'page_title' => 'PowerADM Login',
 			'favicon_path' => 'img/favicon.svg',
 			'target_path' => $this->generateUrl('padm'),
+			'csrf_token_intention' => 'authenticate',
 			'username_label' => $translator->trans('pdns.login.username'),
 			'password_label' => $translator->trans('pdns.login.password'),
 			'sign_in_label' => $translator->trans('pdns.login.login'),

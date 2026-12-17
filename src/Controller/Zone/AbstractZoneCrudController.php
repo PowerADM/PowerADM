@@ -9,6 +9,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Action;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Actions;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Crud;
+use EasyCorp\Bundle\EasyAdminBundle\Config\KeyValueStore;
 use EasyCorp\Bundle\EasyAdminBundle\Context\AdminContext;
 use EasyCorp\Bundle\EasyAdminBundle\Controller\AbstractCrudController;
 use EasyCorp\Bundle\EasyAdminBundle\Field\ChoiceField;
@@ -17,11 +18,16 @@ use EasyCorp\Bundle\EasyAdminBundle\Field\IdField;
 use EasyCorp\Bundle\EasyAdminBundle\Field\IntegerField;
 use EasyCorp\Bundle\EasyAdminBundle\Field\TextField;
 use Exonet\Powerdns\Powerdns;
+use Exonet\Powerdns\Resources\Zone as ZoneResource;
+use Exonet\Powerdns\Exceptions\ValidationException;
+use Psr\Log\LoggerInterface;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 
 abstract class AbstractZoneCrudController extends AbstractCrudController {
 	protected Powerdns $pdns;
 
-	public function __construct(protected PDNSProvider $pdnsProvider, private EntityManagerInterface $entityManager, private TemplateRepository $templateRepository) {
+	public function __construct(protected PDNSProvider $pdnsProvider, private TemplateRepository $templateRepository, private LoggerInterface $logger) {
 		$this->pdns = $pdnsProvider->get();
 	}
 
@@ -51,35 +57,54 @@ abstract class AbstractZoneCrudController extends AbstractCrudController {
 	}
 
 	public function persistEntity(EntityManagerInterface $entityManager, mixed $entityInstance): void {
-		$zone = $this->pdns->createZone($entityInstance->getName(), []);
-		$zone->resource()->setKind($entityInstance->getType());
-		$entityInstance->setSerial($zone->resource()->getSerial());
-		if ($entityInstance->getTemplate() !== null) {
-			$template = $this->templateRepository->find($entityInstance->getTemplate());
-			foreach ($template->getTemplateRecords() as $templateRecord) {
-				$arrRecord = [
-					'name' => $templateRecord->getName(),
-					'type' => $templateRecord->getType(),
-					'content' => $templateRecord->getContent(),
-					'ttl' => $templateRecord->getTtl(),
-				];
-				$this->pdnsProvider->createRecord($zone, $arrRecord);
+		$name = strtolower($entityInstance->getName());
+		$resource = (new ZoneResource())->setName($name)->setKind($entityInstance->getType());
+		$primaries = preg_split('/[\s,]+/', trim($entityInstance->primaryServers ?? ''), -1, \PREG_SPLIT_NO_EMPTY);
+		if ($resource->getKind() === 'Slave') {
+			if ($primaries === [] || array_filter($primaries, static fn (string $ip) => !filter_var($ip, \FILTER_VALIDATE_IP)) !== []) {
+				throw new UnprocessableEntityHttpException('Supply one or more primary server IP addresses for a secondary zone.');
 			}
+			if ($entityInstance->getTemplate() !== null) {
+				throw new UnprocessableEntityHttpException('Secondary zones receive their records from the primary and cannot use a template.');
+			}
+			$resource->setMasters($primaries);
+		} elseif ($primaries !== []) {
+			throw new UnprocessableEntityHttpException('Primary server addresses are only used by secondary zones.');
+		} elseif ($entityInstance->getTemplate() !== null) {
+			$template = $this->templateRepository->find($entityInstance->getTemplate());
+			if ($template === null) {
+				throw new UnprocessableEntityHttpException('The selected template no longer exists.');
+			}
+			$resource->setResourceRecords($this->pdnsProvider->templateRrsets($name, $template->getTemplateRecords(), $this->getUser()->getUserIdentifier()));
 		}
-		$entityManager->persist($entityInstance);
-		$entityManager->flush();
+		$this->pdnsProvider->withZoneInventoryLock(function () use ($entityManager, $entityInstance, $resource, $name): void {
+			try {
+				$this->pdns->createZoneFromResource($resource);
+			} catch (ValidationException $e) {
+				$this->logger->notice('PowerDNS rejected a new zone.', ['exception' => $e]);
+				throw new UnprocessableEntityHttpException('PowerDNS rejected the zone. Check its name, kind, and template records.');
+			} catch (\Exception $e) {
+				$this->logger->error('Could not confirm PowerDNS zone creation.', ['exception' => $e]);
+				throw new HttpException(502, 'Could not confirm zone creation in PowerDNS. Reload the zone list before retrying.');
+			}
+			$entityInstance->setName($name);
+			parent::persistEntity($entityManager, $entityInstance);
+		});
 		$this->addFlash('success', 'Zone created successfully');
 	}
 
 	public function deleteEntity(EntityManagerInterface $entityManager, mixed $entityInstance): void {
-		try {
-			$this->pdns->deleteZone($entityInstance->getName());
-		} catch (\Exception $e) {
-			$this->addFlash('error', 'Failed to delete zone on PDNS instance: '.$e->getMessage());
-		}
-
-		$entityManager->remove($entityInstance);
-		$entityManager->flush();
+		$this->pdnsProvider->withZoneInventoryLock(fn () => $this->pdnsProvider->withExistingZone($entityInstance, function () use ($entityManager, $entityInstance): void {
+			try {
+				if (!$this->pdns->deleteZone($entityInstance->getName())) {
+					throw new \RuntimeException('PowerDNS did not confirm the zone deletion.');
+				}
+			} catch (\Exception $e) {
+				$this->logger->error('Could not confirm PowerDNS zone deletion.', ['exception' => $e]);
+				throw new HttpException(502, 'Could not confirm zone deletion in PowerDNS. Reload the zone list before retrying.');
+			}
+			parent::deleteEntity($entityManager, $entityInstance);
+		}));
 		$this->addFlash('success', 'Zone deleted successfully');
 	}
 
@@ -102,7 +127,15 @@ abstract class AbstractZoneCrudController extends AbstractCrudController {
 		;
 		yield FormField::addRow();
 		yield IntegerField::new('serial')->hideOnForm();
+		yield TextField::new('primaryServers', 'Primary server IP addresses (secondary zones only)')
+						->setRequired(false)
+						->setHelp('Separate multiple addresses with commas or spaces.')
+						->onlyWhenCreating()
+		;
 
+		if ($pageName !== Crud::PAGE_NEW) {
+			return;
+		}
 		$templates = $this->templateRepository->findAll();
 		$choices = [];
 		foreach ($templates as $template) {
@@ -115,11 +148,14 @@ abstract class AbstractZoneCrudController extends AbstractCrudController {
 	}
 
 	public function detail(AdminContext $context) {
-		$zone = $context->getEntity()->getInstance();
-		$this->pdnsProvider->syncZoneFromPDNS($zone);
-		$pdnsZone = $this->pdns->zone($zone->getName());
-		$records = $pdnsZone->resource()->getResourceRecords();
 		$responseParameters = parent::detail($context);
+		if (!$responseParameters instanceof KeyValueStore) {
+			return $responseParameters;
+		}
+		$zone = $context->getEntity()->getInstance();
+		$pdnsZone = $this->pdns->zone($zone->getName());
+		$this->pdnsProvider->syncZoneFromPDNS($zone, $pdnsZone->resource());
+		$records = $pdnsZone->resource()->getResourceRecords();
 		$responseParameters->set('zone', $zone->getId());
 		$responseParameters->set('records', $this->pdnsProvider->resourceRecordsToSingleRecords($records, $pdnsZone->getCanonicalName()));
 

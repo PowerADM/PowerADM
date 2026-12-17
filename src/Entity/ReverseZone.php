@@ -22,6 +22,7 @@ class ReverseZone implements ArrayExpressible {
 	private ?int $serial = null;
 
 	public ?int $template = null;
+	public ?string $primaryServers = null;
 
 	public function getId(): ?int {
 		return $this->id;
@@ -66,7 +67,7 @@ class ReverseZone implements ArrayExpressible {
 
 	public function toArray(): array {
 		$array = get_object_vars($this);
-		unset($array['template']);
+		unset($array['template'], $array['primaryServers']);
 		$array['entityType'] = 'reverseZone';
 
 		return $array;

@@ -3,6 +3,7 @@
 namespace App\Command;
 
 use App\Repository\UserRepository;
+use App\Entity\User;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -36,9 +37,9 @@ class UserSetRoleCommand extends Command {
 			return Command::FAILURE;
 		}
 
-		if (!\in_array($role, ['ROLE_USER', 'ROLE_EDITOR', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN'], true)) {
+		if (!\in_array($role, User::ROLES, true)) {
 			$output->writeln(\sprintf('Invalid role <comment>%s</comment>', $role));
-			$output->writeln('Valid roles are: ROLE_USER, ROLE_EDITOR, ROLE_ADMIN, ROLE_SUPER_ADMIN');
+			$output->writeln('Valid roles are: '.implode(', ', User::ROLES));
 
 			return Command::FAILURE;
 		}

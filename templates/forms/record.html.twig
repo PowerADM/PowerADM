@@ -9,22 +9,16 @@
 		<label for="ttl">
 			{% trans %}pdns.dns.ttl{% endtrans %}
 		</label>
-		<input type="number" class="form-control" id="ttl" name="ttl" pattern="\d+" required>
+		<input type="number" class="form-control" id="ttl" name="ttl" min="0" max="2147483647" required>
 	</div>
 	<div class="form-group">
 		<label for="type">
 			{% trans %}pdns.dns.type{% endtrans %}
 		</label>
 		<select class="form-control" id="type" name="type" required data-action="zone-editor#changeType">
-			{% if zoneType == "forward" %}
-				{% for type in zoneTypes %}
-					<option value="{{ type }}">{{ type }}</option>
-				{% endfor %}
-			{% else %}
-				{% for type in zoneTypes %}
-					<option value="{{ type }}">{{ type }}</option>
-				{% endfor %}
-			{% endif %}
+			{% for type in zoneTypes %}
+				<option value="{{ type }}">{{ type }}</option>
+			{% endfor %}
 		</select>
 	</div>
 	<div class="form-group d-none" id="fg-flag">
@@ -67,7 +61,7 @@
 		<label for="matching-type">
 			{% trans %}pdns.dns.matching_type{% endtrans %}
 		</label>
-		<input type="number" class="form-control" id="matching-type" name="matching-type" pattern="[0-2]" min="1" max="6" placeholder="0-2">
+		<input type="number" class="form-control" id="matching-type" name="matching-type" min="0" max="2" placeholder="0-2">
 	</div>
 	<div class="form-group d-none" id="fg-priority">
 		<label for="priority">
@@ -103,6 +97,9 @@
 		<label for="comment">
 			{% trans %}pdns.dns.comment{% endtrans %}
 		</label>
-		<input type="text" class="form-control" id="comment" name="comment">
+		<textarea class="form-control" id="comment" name="comment" rows="2"></textarea>
+		{% if zoneType != 'template' %}
+			<small class="form-text">The comment applies to all records with this name and type.</small>
+		{% endif %}
 	</div>
 </form>

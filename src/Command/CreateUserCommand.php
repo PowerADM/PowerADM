@@ -22,7 +22,6 @@ class CreateUserCommand extends Command {
 	protected function configure(): void {
 		$this->setDefinition([
 			new InputArgument('username', InputArgument::REQUIRED, 'The username'),
-			new InputArgument('password', InputArgument::REQUIRED, 'The password'),
 		])
 			->setHelp('This command allows you to create a user.')
 		;
@@ -30,7 +29,22 @@ class CreateUserCommand extends Command {
 
 	protected function execute(InputInterface $input, OutputInterface $output): int {
 		$username = $input->getArgument('username');
-		$password = $input->getArgument('password');
+		if (!$input->isInteractive()) {
+			$output->writeln('<error>Run this command interactively to enter the password securely.</error>');
+
+			return Command::FAILURE;
+		}
+
+		$question = new Question('Please choose a password: ');
+		$question->setHidden(true)->setHiddenFallback(false);
+		$question->setValidator(static function (?string $password): string {
+			if ($password === null || $password === '') {
+				throw new \RuntimeException('Password cannot be empty.');
+			}
+
+			return $password;
+		});
+		$password = $this->getHelper('question')->ask($input, $output, $question);
 
 		$passwordHasher = $this->passwordHasherFactory->getPasswordHasher(User::class);
 		$hashedPassword = $passwordHasher->hash($password);
@@ -59,19 +73,6 @@ class CreateUserCommand extends Command {
 				return $username;
 			});
 			$questions['username'] = $question;
-		}
-
-		if (!$input->getArgument('password')) {
-			$question = new Question('Please choose a password: ');
-			$question->setValidator(function ($password) {
-				if (empty($password)) {
-					throw new \Exception('Password can not be empty');
-				}
-
-				return $password;
-			});
-			$question->setHidden(true);
-			$questions['password'] = $question;
 		}
 
 		$helper = $this->getHelper('question');

@@ -13,13 +13,15 @@ security:
             oidc:
                 check_path: /login
                 user_identifier_property: sub
+                user_identifier_from_idtoken: true
             entry_point: form_login
             form_login:
                 login_path: login
                 check_path: login
-                enable_csrf: false # TODO: Enable CSRF protection
+                enable_csrf: true
             logout:
                 path: logout
+                enable_csrf: true
 
     access_control:
         - { path: ^/login$, role: PUBLIC_ACCESS }

@@ -12,8 +12,10 @@ use EasyCorp\Bundle\EasyAdminBundle\Field\ArrayField;
 use EasyCorp\Bundle\EasyAdminBundle\Field\AssociationField;
 use EasyCorp\Bundle\EasyAdminBundle\Field\ChoiceField;
 use EasyCorp\Bundle\EasyAdminBundle\Field\DateTimeField;
+use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 #[AdminCrud(routePath: '/audit-log', routeName: 'audit_log')]
+#[IsGranted('ROLE_ADMIN')]
 class AuditLogCrudController extends AbstractCrudController {
 	public static function getEntityFqcn(): string {
 		return AuditLog::class;
@@ -31,6 +33,8 @@ class AuditLogCrudController extends AbstractCrudController {
 
 	public function configureActions(Actions $actions): Actions {
 		return $actions
+			->setPermission(Action::INDEX, 'ROLE_ADMIN')
+			->setPermission(Action::DETAIL, 'ROLE_ADMIN')
 			->disable(Action::BATCH_DELETE)
 			->disable(Action::DELETE)
 			->disable(Action::EDIT)
@@ -90,6 +94,9 @@ class AuditLogCrudController extends AbstractCrudController {
 				return 'Reverse Zone'.$id.' ('.$value['name'].')';
 			case 'template':
 				return 'Template'.$id.' ('.$value['name'].')';
+			case 'templateRecord':
+			case 'dnsRecord':
+				return $value['name'];
 			default:
 				return '';
 		}

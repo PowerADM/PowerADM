@@ -2,85 +2,82 @@
 
 namespace App\EventListener;
 
-use App\Entity\AuditLog;
+use App\Entity\ArrayExpressible;
+use App\Entity\Template;
 use App\Logging\AuditLogger;
 use Doctrine\Bundle\DoctrineBundle\Attribute\AsDoctrineListener;
 use Doctrine\ORM\Event\PostPersistEventArgs;
 use Doctrine\ORM\Event\PostRemoveEventArgs;
 use Doctrine\ORM\Event\PostUpdateEventArgs;
-use Doctrine\ORM\Event\PrePersistEventArgs;
 use Doctrine\ORM\Event\PreRemoveEventArgs;
 use Doctrine\ORM\Event\PreUpdateEventArgs;
 use Doctrine\ORM\Events;
-use Symfony\Component\Cache\Adapter\ArrayAdapter;
 
-#[AsDoctrineListener(event: Events::prePersist, priority: 500, connection: 'default')]
-#[AsDoctrineListener(event: Events::preRemove, priority: 500, connection: 'default')]
-#[AsDoctrineListener(event: Events::preUpdate, priority: 500, connection: 'default')]
-#[AsDoctrineListener(event: Events::postPersist, priority: 500, connection: 'default')]
-#[AsDoctrineListener(event: Events::postRemove, priority: 500, connection: 'default')]
-#[AsDoctrineListener(event: Events::postUpdate, priority: 500, connection: 'default')]
+#[AsDoctrineListener(event: Events::preRemove, connection: 'default')]
+#[AsDoctrineListener(event: Events::preUpdate, connection: 'default')]
+#[AsDoctrineListener(event: Events::postPersist, connection: 'default')]
+#[AsDoctrineListener(event: Events::postRemove, connection: 'default')]
+#[AsDoctrineListener(event: Events::postUpdate, connection: 'default')]
 class AuditLogListener {
-	private ArrayAdapter $arrayAdapter;
-	private array $removedObjects = [];
+	private \WeakMap $removed;
+	private \WeakMap $changes;
 
 	public function __construct(private AuditLogger $auditLogger) {
-		$this->arrayAdapter = new ArrayAdapter();
-	}
-
-	public function prePersist(PrePersistEventArgs $args): void {
-		if ($args->getObject() instanceof AuditLog) {
-			return;
-		}
-		$entity = $args->getObject();
-
-		$this->arrayAdapter->get('id'.$entity->getId(), fn () => $entity->toArray());
+		$this->removed = new \WeakMap();
+		$this->changes = new \WeakMap();
 	}
 
 	public function postPersist(PostPersistEventArgs $args): void {
-		if ($args->getObject() instanceof AuditLog) {
-			return;
-		}
 		$entity = $args->getObject();
-		$id = $entity->getId();
-		$changeSet = $this->arrayAdapter->getItem('id'.$id)->get();
-		$this->auditLogger->log($entity->toArray(), $changeSet, 'CREATE');
+		if ($entity instanceof ArrayExpressible) {
+			$this->auditLogger->log($entity->toArray(), [], 'CREATE');
+		}
 	}
 
 	public function preRemove(PreRemoveEventArgs $args): void {
-		if ($args->getObject() instanceof AuditLog) {
-			return;
+		$entity = $args->getObject();
+		if ($entity instanceof ArrayExpressible) {
+			$this->removed[$entity] = $entity->toArray();
 		}
-		$this->removedObjects[(string) $args->getObject()->getId()] = $args->getObject();
 	}
 
 	public function postRemove(PostRemoveEventArgs $args): void {
-		if ($args->getObject() instanceof AuditLog) {
-			return;
-		}
-		$id = array_search($args->getObject(), $this->removedObjects);
-		$object = $this->removedObjects[$id]->toArray();
-		$object['id'] = $id;
 		$entity = $args->getObject();
-		$this->auditLogger->log($entity->toArray(), $object, 'DELETE');
+		if (isset($this->removed[$entity])) {
+			$this->auditLogger->log($this->removed[$entity], [], 'DELETE');
+			unset($this->removed[$entity]);
+		}
 	}
 
 	public function preUpdate(PreUpdateEventArgs $args): void {
-		if ($args->getObject() instanceof AuditLog) {
+		$entity = $args->getObject();
+		if (!$entity instanceof ArrayExpressible) {
 			return;
 		}
-		$entity = $args->getObject();
 
-		$this->arrayAdapter->get('id'.$entity->getId(), fn () => $args->getEntityChangeSet());
+		$changeSet = $args->getEntityChangeSet();
+		$fields = match ($entity->toArray()['entityType']) {
+			'user' => ['username', 'fullname', 'role'],
+			'forwardZone', 'reverseZone' => ['name', 'type', 'serial'],
+			'template' => ['name', 'description'],
+			'templateRecord' => ['template', 'name', 'type', 'ttl', 'content', 'comment'],
+			default => [],
+		};
+		$changes = array_intersect_key($changeSet, array_flip($fields));
+		if (isset($changes['template'])) {
+			$changes['template'] = array_map(static fn (?Template $template) => $template?->getId(), $changes['template']);
+		}
+		if (isset($changeSet['password'])) {
+			$changes['passwordChanged'] = true;
+		}
+		$this->changes[$entity] = $changes;
 	}
 
 	public function postUpdate(PostUpdateEventArgs $args): void {
-		if ($args->getObject() instanceof AuditLog) {
-			return;
-		}
 		$entity = $args->getObject();
-		$id = $entity->getId();
-		$changeSet = $this->arrayAdapter->getItem('id'.$id)->get();
-		$this->auditLogger->log($entity->toArray(), $changeSet, 'UPDATE');
+		if (isset($this->changes[$entity])) {
+			$this->auditLogger->log($entity->toArray(), $this->changes[$entity], 'UPDATE');
+			unset($this->changes[$entity]);
+		}
 	}
 }

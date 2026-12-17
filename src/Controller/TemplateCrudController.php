@@ -6,6 +6,7 @@ use App\Entity\Template;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Action;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Actions;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Crud;
+use EasyCorp\Bundle\EasyAdminBundle\Config\KeyValueStore;
 use EasyCorp\Bundle\EasyAdminBundle\Context\AdminContext;
 use EasyCorp\Bundle\EasyAdminBundle\Controller\AbstractCrudController;
 use EasyCorp\Bundle\EasyAdminBundle\Field\FormField;
@@ -31,8 +32,11 @@ class TemplateCrudController extends AbstractCrudController {
 	}
 
 	public function detail(AdminContext $context) {
-		$template = $context->getEntity()->getInstance();
 		$responseParameters = parent::detail($context);
+		if (!$responseParameters instanceof KeyValueStore) {
+			return $responseParameters;
+		}
+		$template = $context->getEntity()->getInstance();
 		$responseParameters->set('zone', $template->getId());
 		$responseParameters->set('zoneType', 'template');
 		$responseParameters->set('zoneTypes', array_unique(explode(',', $this->getParameter('forward_record_types').','.$this->getParameter('reverse_record_types'))));

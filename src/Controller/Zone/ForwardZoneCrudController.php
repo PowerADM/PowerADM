@@ -35,6 +35,9 @@ class ForwardZoneCrudController extends AbstractZoneCrudController {
 
 	public function detail(AdminContext $context) {
 		$responseParameters = parent::detail($context);
+		if ($responseParameters instanceof \Symfony\Component\HttpFoundation\Response) {
+			return $responseParameters;
+		}
 		$responseParameters->set('zoneType', 'forward');
 		$responseParameters->set('zoneTypes', explode(',', $this->getParameter('forward_record_types')));
 

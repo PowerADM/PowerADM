@@ -18,6 +18,7 @@ use EasyCorp\Bundle\EasyAdminBundle\Controller\AbstractDashboardController;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 class DashboardController extends AbstractDashboardController {
 	public function __construct(private ForwardZoneRepository $forwardZoneRepository, private ReverseZoneRepository $reverseZoneRepository, private PDNSProvider $pdnsProvider, private RequestStack $requestStack) {
@@ -38,6 +39,7 @@ class DashboardController extends AbstractDashboardController {
 	}
 
 	#[Route('/configuration', name: 'padm_configuration')]
+	#[IsGranted('ROLE_ADMIN')]
 	public function configuration(): Response {
 		$this->requestStack->getCurrentRequest()->attributes->set(EA::ROUTE_CREATED_BY_EASYADMIN, true);
 		$configuration = $this->pdnsProvider->getConnector()->get('config');
@@ -51,6 +53,7 @@ class DashboardController extends AbstractDashboardController {
 	}
 
 	#[Route('/statistics', name: 'padm_statistics')]
+	#[IsGranted('ROLE_ADMIN')]
 	public function statistics(): Response {
 		$this->requestStack->getCurrentRequest()->attributes->set(EA::ROUTE_CREATED_BY_EASYADMIN, true);
 		$serverStatistics = $this->pdnsProvider->get()->statistics();

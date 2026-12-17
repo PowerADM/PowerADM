@@ -12,9 +12,6 @@ class AuditLog {
 	#[ORM\Column]
 	private ?int $id = null;
 
-	#[ORM\Column(nullable: true)]
-	private ?int $userID = null;
-
 	#[ORM\Column]
 	private ?\DateTimeImmutable $created = null;
 
@@ -28,20 +25,11 @@ class AuditLog {
 	private ?string $action = null;
 
 	#[ORM\ManyToOne]
+	#[ORM\JoinColumn(onDelete: 'SET NULL')]
 	private ?User $user = null;
 
 	public function getId(): ?int {
 		return $this->id;
-	}
-
-	public function getUserID(): ?int {
-		return $this->userID;
-	}
-
-	public function setUserID(int $userID): static {
-		$this->userID = $userID;
-
-		return $this;
 	}
 
 	public function getCreated(): ?\DateTimeImmutable {

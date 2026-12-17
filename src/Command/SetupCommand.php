@@ -7,13 +7,16 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Filesystem\Filesystem;
 
 #[AsCommand(name: 'padm:setup', description: 'PowerADM Setup')]
 class SetupCommand extends Command {
 	public function __construct(
 		#[Autowire('%kernel.secret%')]
 		#[\SensitiveParameter]
-		private readonly ?string $appSecret
+		private readonly ?string $appSecret,
+		#[Autowire('%kernel.project_dir%')]
+		private readonly string $projectDir,
 	) {
 		parent::__construct();
 	}
@@ -26,22 +29,18 @@ class SetupCommand extends Command {
 		if (!$this->appSecret || $this->appSecret === 'ThisTokenIsNotSoSecretChangeIt') {
 			$output->writeln('Generating APP_SECRET...');
 			$secret = bin2hex(random_bytes(32));
-			if (file_exists('.env.local')) {
-				$env = file_get_contents('.env.local');
-			} else {
-				$env = file_get_contents('.env.local.dist');
+			$path = $this->projectDir.'/.env.local';
+			$source = file_exists($path) ? $path : $path.'.dist';
+			try {
+				$filesystem = new Filesystem();
+				$env = file_exists($source) ? $filesystem->readFile($source) : '';
+				$env = preg_replace('/^\h*(?:export\h+)?APP_SECRET\h*=.*(?:\R|$)/m', '', $env);
+				$filesystem->dumpFile($path, ($env !== '' ? rtrim($env, "\r\n")."\n" : '').'APP_SECRET='.$secret."\n");
+			} catch (\RuntimeException) {
+				$output->writeln('<error>Could not save APP_SECRET to .env.local.</error>');
+
+				return Command::FAILURE;
 			}
-			$lines = explode("\n", $env);
-			if (str_contains($env, 'APP_SECRET')) {
-				foreach ($lines as $key => $line) {
-					if (str_contains($line, 'APP_SECRET')) {
-						$lines[$key] = 'APP_SECRET='.$secret;
-					}
-				}
-			} else {
-				$lines[] = 'APP_SECRET='.$secret;
-			}
-			file_put_contents('.env.local', implode("\n", $lines));
 		} else {
 			$output->writeln('APP_SECRET already set.');
 		}

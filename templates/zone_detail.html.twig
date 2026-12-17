@@ -2,7 +2,7 @@
 
 {% block main %}
     {{ parent() }}
-	<div class="zone-editor" data-controller="zone-editor" id="records" data-zone="{{ zone }}" data-zone-type="{{ zoneType }}">
+	<div class="zone-editor" data-controller="zone-editor" id="records" data-zone="{{ zone }}" data-zone-type="{{ zoneType }}" data-record-url="{{ path('modify_record') }}" data-csrf-token="{{ csrf_token('modify_record') }}">
 
 		<div class="content-header-title">
 			<h2 class="title" style="float: left;">
@@ -41,7 +41,7 @@
 							<td>{{ record.ttl }}</td>
 							<td>{{ record.type }}</td>
 							<td style="word-break: break-word;">{{ record.content }}</td>
-							<td>{{ record.comment }}</td>
+							<td style="white-space: pre-line;">{{ record.comment }}</td>
 							<td class="actions" style="white-space: nowrap;">
 								<a href="#" class="action-detail" data-bs-toggle="modal" data-bs-target="#editRecordModal" data-action="zone-editor#editRecord" data-record="{{ record|json_encode }}">Edit</a>
 								<a href="#" class=" action-delete text-danger" data-action="zone-editor#deleteRecord" data-record="{{ record|json_encode }}">Delete</a>
